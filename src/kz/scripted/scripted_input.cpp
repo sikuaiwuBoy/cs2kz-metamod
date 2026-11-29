@@ -396,8 +396,10 @@ bool ScriptedInput::Start(KZPlayer *player)
 	angles.z = 0;
 	player->Teleport(&origin, &angles, &velocity);
 	// R4: the engine's ground friction eats the teleport velocity during the start delay, so the configured
-	// initial velocity is applied once more at the first scripted tick (and never again after that).
+	// initial velocity is applied once more at the first scripted tick (and never again after that). The
+	// setting is single-use: a later start without a fresh kz_script_initvel keeps the old behaviour.
 	this->initVelPending = this->hasInitVel;
+	this->hasInitVel = false;
 
 	this->active = true;
 	this->index = 0;
