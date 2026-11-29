@@ -51,6 +51,9 @@ namespace scripted
 		bool Load(const char *path);
 		bool Start(KZPlayer *player);
 		void Stop();
+		// R4: takeoff velocity handed to the Teleport in Start() and applied once at the first scripted tick.
+		void SetInitVel(const Vector &vel);
+		void ClearInitVel();
 		void PrintStatus(KZPlayer *player) const;
 		// Returns true if this command was overwritten by the script.
 		bool OnPlayerRunCommand(KZPlayer *player, CUserCmd *cmd);
@@ -95,6 +98,10 @@ namespace scripted
 		u32 lastTick {};
 		bool wasAirborne {};
 		int groundedTicks {};
+		// R4: initial velocity (not cleared by Load/Reset, so it survives the load inside kz_script_start).
+		Vector initVel {};
+		bool hasInitVel {};
+		bool initVelPending {};
 	};
 
 	// One scripted input per player slot.

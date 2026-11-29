@@ -386,11 +386,18 @@ bool ScriptedInput::Start(KZPlayer *player)
 		player->GetOrigin(&origin);
 	}
 	Vector velocity(0, 0, 0);
+	if (this->hasInitVel)
+	{
+		velocity = this->initVel;
+	}
 	QAngle angles;
 	angles.x = 0;
 	angles.y = this->startYaw;
 	angles.z = 0;
 	player->Teleport(&origin, &angles, &velocity);
+	// R4: the engine's ground friction eats the teleport velocity during the start delay, so the configured
+	// initial velocity is applied once more at the first scripted tick (and never again after that).
+	this->initVelPending = this->hasInitVel;
 
 	this->active = true;
 	this->index = 0;
@@ -423,12 +430,26 @@ void ScriptedInput::Stop()
 		return;
 	}
 	this->active = false;
+	this->initVelPending = false;
 	if (this->log.is_open())
 	{
 		this->log.flush();
 		this->log.close();
 	}
 	META_CONPRINTF("[KZScript] stop at idx=%zu\n", this->index);
+}
+
+void ScriptedInput::SetInitVel(const Vector &vel)
+{
+	this->initVel = vel;
+	this->hasInitVel = true;
+}
+
+void ScriptedInput::ClearInitVel()
+{
+	this->initVel = Vector(0, 0, 0);
+	this->hasInitVel = false;
+	this->initVelPending = false;
 }
 
 void ScriptedInput::Reset()
@@ -469,6 +490,12 @@ bool ScriptedInput::OnPlayerRunCommand(KZPlayer *player, CUserCmd *cmd)
 	}
 
 	const ScriptTick &t = this->ticks[this->index];
+	// R4: apply the configured initial velocity once, at the first scripted tick.
+	if (this->initVelPending)
+	{
+		player->SetVelocity(this->initVel);
+		this->initVelPending = false;
+	}
 	LogCommand(player, cmd);
 	cmd->mutable_base()->clear_subtick_moves();
 	cmd->mutable_base()->set_forwardmove(t.fm);
@@ -633,6 +660,33 @@ SCMD(kz_script_status, SCFL_MISC)
 	return true;
 }
 
+// R4: initial velocity for the next scripted start (survives the load inside kz_script_start).
+SCMD(kz_script_initvel, SCFL_MISC)
+{
+	KZPlayer *player = g_pKZPlayerManager->ToPlayer(controller);
+	if (!player)
+	{
+		return true;
+	}
+	ScriptedInput *input = scripted::GetForPlayer(player);
+	if (args->ArgC() < 4)
+	{
+		META_CONPRINTF("[KZScript] usage: kz_script_initvel <vx> <vy> <vz>\n");
+		return true;
+	}
+	Vector vel((f32)atof(args->Arg(1)), (f32)atof(args->Arg(2)), (f32)atof(args->Arg(3)));
+	if (vel.x == 0.0f && vel.y == 0.0f && vel.z == 0.0f)
+	{
+		input->ClearInitVel();
+	}
+	else
+	{
+		input->SetInitVel(vel);
+	}
+	META_CONPRINTF("[KZScript] initvel %.4f %.4f %.4f slot=%d\n", vel.x, vel.y, vel.z, player->GetPlayerSlot().Get());
+	return true;
+}
+
 // Server-console variants (work from RCON / server console, no client needed).
 CON_COMMAND_F(kz_script_start_bot, "Load and start a script on a player slot from the server console: kz_script_start_bot <slot> <csv path>",
 			  FCVAR_NONE)
@@ -660,6 +714,34 @@ CON_COMMAND_F(kz_script_start_bot, "Load and start a script on a player slot fro
 	{
 		input->Start(player);
 	}
+}
+
+// R4: initial velocity for a bot slot from the server console: kz_script_initvel_bot <slot> <vx> <vy> <vz>
+CON_COMMAND_F(kz_script_initvel_bot, "Set the start velocity for a slot: kz_script_initvel_bot <slot> <vx> <vy> <vz>", FCVAR_NONE)
+{
+	if (args.ArgC() < 5)
+	{
+		META_CONPRINTF("[KZScript] usage: kz_script_initvel_bot <slot> <vx> <vy> <vz>\n");
+		return;
+	}
+	int slot = atoi(args.Arg(1));
+	KZPlayer *player = g_pKZPlayerManager->ToPlayer(CPlayerSlot(slot));
+	ScriptedInput *input = player ? scripted::GetForPlayer(player) : nullptr;
+	if (!input)
+	{
+		META_CONPRINTF("[KZScript] invalid slot %d\n", slot);
+		return;
+	}
+	Vector vel((f32)atof(args.Arg(2)), (f32)atof(args.Arg(3)), (f32)atof(args.Arg(4)));
+	if (vel.x == 0.0f && vel.y == 0.0f && vel.z == 0.0f)
+	{
+		input->ClearInitVel();
+	}
+	else
+	{
+		input->SetInitVel(vel);
+	}
+	META_CONPRINTF("[KZScript] initvel slot=%d %.4f %.4f %.4f\n", slot, vel.x, vel.y, vel.z);
 }
 
 CON_COMMAND_F(kz_script_bot_stop, "Stop scripted playback for a player slot: kz_script_bot_stop <slot>", FCVAR_NONE)
