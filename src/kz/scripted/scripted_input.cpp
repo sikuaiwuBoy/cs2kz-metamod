@@ -179,14 +179,16 @@ namespace scripted
 
 	bool OnPlayerRunCommand(KZPlayer *player, CUserCmd *cmd)
 	{
-		// H1 diagnostics: log every command (script or not) for a tagged slot.
-		LogFullCommand(player, cmd);
 		ScriptedInput *input = GetForPlayer(player);
-		if (!input || !input->IsActive())
+		bool overridden = false;
+		if (input && input->IsActive())
 		{
-			return false;
+			overridden = input->OnPlayerRunCommand(player, cmd);
 		}
-		return input->OnPlayerRunCommand(player, cmd);
+		// H1 diagnostics: log every command (script or not) for a tagged slot. R4: after the scripted
+		// override, so kz_cmdlog shows the command the engine actually received.
+		LogFullCommand(player, cmd);
+		return overridden;
 	}
 
 	void ResetAll()
